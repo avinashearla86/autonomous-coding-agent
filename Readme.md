@@ -1,8 +1,18 @@
 # Autonomous Coding Agent (Docker Sandbox)
 
-A minimal, production-shaped autonomous coding agent:
+A minimal, from-scratch implementation of the core loop behind agentic coding tools: **plain-English task → LLM writes code → runs it in an isolated sandbox → self-corrects on failure → returns a working result.**
 
-**Plain-English task → LangGraph self-correction loop → Docker sandbox execution → result**
+Built with LangGraph, a Docker sandbox with real security guardrails, and a free-tier LLM (Groq) — no paid API required to run it.
+
+## Demo
+
+![Demo of the self-correction loop](demo.gif)
+
+The agent's first attempt fails — the script runs but doesn't actually accomplish the task. An LLM-as-judge step (not just an exit-code check) catches this, feeds the reasoning back into a repair step, and the second attempt succeeds.
+
+## Why I built this
+
+Sandboxed autonomous code execution — write code, run it, observe what happened, fix it, repeat — is the core primitive underneath most agentic coding tools. I wanted to understand that loop by building a minimal version of it myself: the LangGraph state machine, the Docker isolation layer, and the harder problem of *evaluation* — how does the agent actually know if it succeeded, versus just didn't crash?
 
 ## Architecture
 
