@@ -56,10 +56,24 @@ Docker must be installed and running on your machine (the agent talks to the loc
 ## Usage
 
 ```bash
-python main.py "Scrape Amazon prices and generate a bar chart"
+python main.py "generate a bar chart of the numbers 5, 12, 8, 20, 15"
+python main.py "scrape book titles and prices from books.toscrape.com and save to a CSV" --network
+python main.py "scrape book prices from books.toscrape.com" --network --currency USD
+python main.py "some task" --network --max-attempts 5 --timeout 120
 ```
 
-The agent will print each attempt's stdout/stderr, how many tries it took, and the final working code. Any files the script produces (charts, CSVs, etc.) are copied to `./agent_outputs/` before the sandbox's temp workspace is deleted.
+| Flag | Default | Purpose |
+|---|---|---|
+| `--network` | off | Allow network access inside the sandbox (needed for scraping/API tasks) |
+| `--max-attempts` | 3 | How many generate/execute/repair cycles before giving up |
+| `--timeout` | 30s (90s if `--network`) | Sandbox execution wall-clock limit; bulk scraping needs more time than local compute |
+| `--currency` | INR | Auto-converts any scraped/reported prices to this currency (only applies with `--network`, since it needs a live exchange-rate API call) |
+
+Network access is **off by default** (one of the sandbox guardrails). Pass `--network` for any task that genuinely needs to reach the internet (scraping, calling an API). Without it, the script can't resolve DNS at all, so no amount of self-repair can fix a network-dependent task — the agent will correctly keep failing it, by design.
+
+**Note on scraping targets:** sites like Amazon actively block scrapers (bot detection, CAPTCHAs, JS-rendered content) even with network access — a scraping task against Amazon may still fail for reasons unrelated to this project's sandbox. For a reliable demo/test of scraping, use a site built for practice, e.g. `books.toscrape.com` or `quotes.toscrape.com`.
+
+The agent will print each attempt's stdout/stderr, the judge's verdict and reasoning per attempt, how many tries it took, and the final working code. Any files the script produces (charts, CSVs, etc.) are copied to `./agent_outputs/` before the sandbox's temp workspace is deleted.
 
 ## Design notes
 
@@ -68,6 +82,20 @@ The agent will print each attempt's stdout/stderr, how many tries it took, and t
 - **Clean exit** → a judge call checks the actual output (stdout, stderr, files written) against the original task before declaring success.
 
 This is a small but important instance of a general pattern in agentic systems: process-level signals (did it crash?) and goal-level signals (did it do the thing?) are different questions, and conflating them produces agents that report false confidence.
+
+**The judge itself needed two more rounds of fixing before it was trustworthy:**
+1. *Trusting stdout over reality.* The judge originally only saw the script's printed output — so a script that printed "Data saved successfully!" over an empty or truncated CSV was judged PASS. Fixed by feeding the judge the *actual file contents* (exact row counts computed from the full file, not a truncated preview, plus head+tail samples) and explicitly telling it to trust that over the script's own claims.
+2. *An overfit completeness heuristic.* After fix #1, I added a rule telling the judge to be suspicious of "suspiciously small/round" row counts, tuned against one site (books.toscrape.com, ~1000 rows expected). That rule then incorrectly failed a *different*, genuinely complete scrape of a 100-item site (quotes.toscrape.com), because 100 looked "suspiciously round" without site-specific context. Fixed by replacing the hardcoded threshold with a more general instruction: lean on the judge's own knowledge of well-known sites, and only flag incompleteness when there's concrete evidence, not just a gut feeling about round numbers.
+
+Both are the same underlying lesson from opposite directions: a judge that's too trusting rubber-stamps failures, and a judge that's too suspicious rejects real successes. Getting the balance right took actual failed runs to find, not just design up front.
+
+**Cross-platform encoding is a real, easy-to-miss failure class.** Two separate bugs showed up from currency/pagination tasks: (1) `requests` guessing the wrong response encoding produced mojibake (`Â£` instead of `£`) when a source site didn't declare its charset cleanly — fixed by explicitly setting `response.encoding = response.apparent_encoding`; (2) writing a generated script containing a `₹` character crashed on Windows, because Python's default file-write encoding there is cp1252, not UTF-8 — fixed by opening the file with `encoding="utf-8"` explicitly on the host side, plus setting `PYTHONIOENCODING=utf-8` inside the container so printed Unicode doesn't hit the same wall at runtime.
+
+## Known limitations
+
+- **Prompt-based steering isn't guaranteed compliance.** Adding a rule like "prefer a single batch API call over N sequential calls" measurably changes behavior, but doesn't guarantee the model follows it — in testing, a CoinGecko task kept making per-item requests despite an explicit batch-API instruction, hit free-tier rate limiting, and correctly exhausted all 3 attempts without faking success. The guardrails (judge, timeout, attempt cap) contained the failure safely; they didn't make the model perfectly obedient.
+- **The judge can still be wrong in either direction.** Two concrete false results were found and fixed during testing (see Design notes above), but there's no guarantee a third failure mode doesn't exist for some other task shape. Treat the judge as a meaningfully-better-than-exit-code check, not a proof of correctness.
+- **Free-tier LLM inconsistency.** Different runs of the identical task can produce meaningfully different code (different variable naming, different bugs, sometimes zero bugs) since there's no caching/determinism — this is expected behavior for an LLM-driven loop, not a bug in the harness.
 
 ## Extending
 

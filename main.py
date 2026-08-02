@@ -3,11 +3,12 @@ main.py
 CLI entry point.
 
 Usage:
-    python main.py "Scrape Amazon prices and generate a bar chart"
+    python main.py "generate a bar chart of some numbers"
+    python main.py "scrape book titles from books.toscrape.com" --network
+    python main.py "scrape book prices from books.toscrape.com" --network --currency USD
 """
 
-import sys
-import json
+import argparse
 from dotenv import load_dotenv
 from agent import CodingAgent
 
@@ -15,16 +16,41 @@ load_dotenv()
 
 
 def main():
-    if len(sys.argv) < 2:
-        print('Usage: python main.py "<task description>"')
-        sys.exit(1)
+    parser = argparse.ArgumentParser(description="Autonomous coding agent")
+    parser.add_argument("task", help="Plain-English task description")
+    parser.add_argument(
+        "--network", action="store_true",
+        help="Allow network access inside the sandbox (needed for scraping/API tasks)"
+    )
+    parser.add_argument(
+        "--max-attempts", type=int, default=3,
+        help="Max generate/execute/repair attempts before giving up (default: 3)"
+    )
+    parser.add_argument(
+        "--timeout", type=int, default=None,
+        help="Sandbox execution timeout in seconds (default: 30, or 90 if --network is set — "
+             "bulk scraping/API tasks need more wall-clock time than local compute tasks)"
+    )
+    parser.add_argument(
+        "--currency", type=str, default="INR",
+        help="Default currency to convert scraped/reported prices to (default: INR). "
+             "Only applies when --network is set, since conversion needs an API call."
+    )
+    args = parser.parse_args()
+    timeout_seconds = args.timeout if args.timeout is not None else (90 if args.network else 30)
 
-    task = " ".join(sys.argv[1:])
-    print(f"Task: {task}\n{'-'*60}")
+    print(f"Task: {args.task}\n{'-'*60}")
+    if args.network:
+        print(f"(network access enabled, timeout={timeout_seconds}s, currency={args.currency})\n" + "-" * 60)
 
-    agent = CodingAgent(max_attempts=3)
+    agent = CodingAgent(
+        max_attempts=args.max_attempts,
+        network=args.network,
+        timeout_seconds=timeout_seconds,
+        currency=args.currency,
+    )
     try:
-        final_state = agent.run(task)
+        final_state = agent.run(args.task)
     finally:
         agent.close()
 

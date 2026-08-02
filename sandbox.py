@@ -120,7 +120,7 @@ class DockerSandbox:
         script_path = os.path.join(work_dir, script_name)
 
         try:
-            with open(script_path, "w") as f:
+            with open(script_path, "w", encoding="utf-8") as f:
                 f.write(code)
 
             # If packages are needed and network is allowed for setup,
@@ -140,6 +140,7 @@ class DockerSandbox:
                 network_disabled=self.network_disabled and not self.allow_packages,
                 mem_limit=self.mem_limit,
                 cpu_quota=self.cpu_quota,
+                environment={"PYTHONIOENCODING": "utf-8", "LANG": "C.UTF-8"},
                 detach=True,
                 stdout=True,
                 stderr=True,
